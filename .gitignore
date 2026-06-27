@@ -1,0 +1,15 @@
+# secretos, nunca subir
+terraform.tfvars
+*.pem
+*.tfvars.json
+
+# estado local de terraform, no se comparte
+*.tfstate
+*.tfstate.*
+
+# cache y plugins que descarga terraform init
+.terraform/
+crash.log
+
+# basura del sistema
+.DS_Store

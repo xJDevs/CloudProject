@@ -1,0 +1,16 @@
+# plantilla de variables
+# para usarlo: copiarlo a terraform.tfvars y reemplazar los valores
+
+# --- PERSONALES: cada integrante pone los suyos (de su propia API key) ---
+user_ocid        = "ocid1.user.oc1..XXXXXXXX"
+fingerprint      = "aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99"
+private_key_path = "/ruta/local/a/tu/oci_api_key.pem" # no se comparte, va segura y local
+
+# --- COMPARTIDAS: iguales para todo el equipo (acordadas en grupo) ---
+tenancy_ocid     = "ocid1.tenancy.oc1..XXXXXXXX"     # mismo para todos
+compartment_ocid = "ocid1.compartment.oc1..XXXXXXXX" # mismo para todos
+region           = "mx-queretaro-1"                  # mismo para todos
+
+
+# clave del admin de la BD: NO se escribe aca, se comparte por gestor de contraseñas o vault
+db_admin_password = "PEDIR_POR_CANAL_SEGURO"
