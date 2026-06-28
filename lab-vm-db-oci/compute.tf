@@ -46,7 +46,19 @@ resource "oci_core_instance" "vm" {
  
   # metadata: información que se le entrega a la vm al momento de nacer
   metadata = {
-    ssh_authorized_keys = join("\n", local.ssh_public_keys) # la llave que da acceso a la VM. Busca su par privado y si coinciden, deja entrar 
+    ssh_authorized_keys = join("\n", local.ssh_public_keys) # las llaves que dan acceso por SSH
+
+    # user_data: script que corre al arrancar la VM (instala y levanta la app)
+    # templatefile inyecta la IP privada de la DB y el contenido de los archivos de app/
+    user_data = base64encode(templatefile("${path.module}/userdata.tpl", {
+      db_host      = oci_mysql_mysql_db_system.db.endpoints[0].ip_address
+      db_user      = var.db_admin_username
+      db_password  = var.db_admin_password
+      db_name      = "nombresdb"
+      app_py       = file("${path.module}/app/app.py")
+      index_html   = file("${path.module}/app/templates/index.html")
+      requirements = file("${path.module}/app/requirements.txt")
+    }))
   }
 
 }

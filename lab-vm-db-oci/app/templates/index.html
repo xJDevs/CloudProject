@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Registro de nombres</title>
+</head>
+<body style="font-family: sans-serif; max-width: 480px; margin: 40px auto">
+  <h1>Registro de nombres</h1>
+  <form method="post">
+    <input type="text" name="nombre" placeholder="Ingrese un nombre" required>
+    <button type="submit">Guardar</button>
+  </form>
+  {% if mensaje %}
+  <p style="color: green">{{ mensaje }}</p>
+  {% endif %}
+</body>
+</html>

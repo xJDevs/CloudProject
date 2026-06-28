@@ -245,18 +245,19 @@ copia completa y se pega en la lista `ssh_public_keys` de `ssh_keys.tf`.
 
 **Variables personales vs. compartidas (trabajo en equipo)**
 
-Cada integrante que ejecute Terraform tiene su **propia copia** del `terraform.tfvars` (es privado y no se
-sube al repo). Pero no todos los valores cambian por persona:
+En este proyecto **cada integrante tiene su propia cuenta de OCI** (trial de $300 cada uno), así que
+**cada uno despliega su propia copia** del proyecto en su propia tenancy y región. Eso define qué se
+comparte y qué no:
 
-| Tipo | Variables | Por qué |
+| Qué | Personal o compartido | Por qué |
 |---|---|---|
-| **Personales** (propias de cada uno) | `user_ocid`, `fingerprint`, `private_key_path` | Son la credencial de API de cada quien; el acceso a OCI es personal |
-| **Compartidas** (iguales para todos) | `tenancy_ocid`, `compartment_ocid`, `region`, `db_admin_password`, `vm_shape`, `db_admin_username` | Definen la **misma** infraestructura; si difirieran, habría conflicto. Las **llaves públicas SSH** van aparte, en `ssh_keys.tf` (en git) |
+| Código `.tf` (incluido `ssh_keys.tf`) | **Compartido** (git) | Todos clonan y usan el mismo código |
+| Todo el `terraform.tfvars` (`user_ocid`, `fingerprint`, `private_key_path`, `tenancy_ocid`, `compartment_ocid`, `region`, `db_admin_password`) | **Personal** | Cada uno usa los valores de **su propia cuenta**: despliega en su tenancy y región |
+| Defaults `vm_shape`, `db_admin_username` | En el código (iguales para todos) | Forman parte del código compartido, salvo que alguien los sobreescriba |
 
-La regla: lo que identifica **quién** hace las llamadas (autenticación) es **personal**; lo que describe
-**qué** se construye (la infraestructura) es **compartido**. En este proyecto, como solo una persona
-(Johel) ejecuta el `apply`, en la práctica solo su `terraform.tfvars` es el que se usa para desplegar; los
-demás solo necesitarían el suyo si quisieran correr `terraform plan` por su cuenta.
+Como las cuentas son **separadas**, los deployments son **independientes**: no hay conflictos de estado
+entre integrantes ni necesidad de un estado remoto compartido. Cada quien aplica y destruye su propia
+copia sin afectar a los demás.
 
 ---
 
@@ -593,9 +594,173 @@ sube a git, porque las públicas no son secretas): cada integrante agrega la suy
 
 ---
 
-> _Las siguientes secciones se irán completando conforme avance el proyecto:_
-> - 5.6 Definición de la base de datos MySQL privada
-> - 5.7 Aplicación web Flask
-> - 5.8 Despliegue (init / validate / plan / apply)
-> - 5.9 Validación funcional y pruebas
-> - 5.10 Limpieza de recursos
+### 5.6 Definición de la base de datos (`database.tf`)
+
+Se usa el servicio administrado **OCI MySQL DB System** (`oci_mysql_mysql_db_system`): Oracle gestiona el
+motor, los parches y los backups; el equipo solo lo usa.
+
+| Campo | Función |
+|---|---|
+| `compartment_id` | Compartment donde se crea |
+| `availability_domain` | Datacenter; reusa el mismo data source que la VM |
+| `subnet_id = oci_core_subnet.prvt_subnet.id` | La coloca en la subred **privada** → sin IP pública, inalcanzable desde internet |
+| `shape_name` | Tamaño del MySQL (`MySQL.2`) |
+| `data_storage_size_in_gb = 50` | Almacenamiento (50 GB es el mínimo) |
+| `admin_username` / `admin_password` | Credenciales del admin (variables) |
+| `is_highly_available` | Alta disponibilidad (ver abajo) |
+
+**Alta disponibilidad (`is_highly_available`)**
+
+- `true`: OCI crea **3 instancias** (1 primaria + 2 secundarias) en distintos fault domains, con failover
+  automático y sin pérdida de datos si una falla. Cuesta ~3x.
+- `false` (elegido): **1 sola instancia**, más simple y barata; si falla, la DB se cae hasta recuperarse.
+
+Se eligió `false` por ser un **lab** (no producción): no se necesita la resiliencia de 3 nodos para guardar
+nombres en un formulario. En producción crítica iría `true`. Detalle importante: HA protege la
+**disponibilidad** (uptime), **no** reemplaza los **backups** (que protegen de borrados/corrupción); OCI
+MySQL hace backups automáticos por defecto.
+
+**Requisitos a tener en cuenta:**
+- La `admin_password` debe cumplir la política de OCI MySQL: **mayúscula + minúscula + número + símbolo**
+  (8-32 caracteres).
+- El DB System tarda **~10-20 min** en quedar `ACTIVE` al aplicar.
+
+---
+
+### 5.7 Aplicación web Flask y aprovisionamiento (`app/` + `userdata.tpl`)
+
+**La aplicación (`app/`)**
+
+Es una app web en Python con **Flask**, en tres archivos:
+- `app/app.py`: el backend. Sirve el formulario (GET `/`), recibe el nombre (POST) y lo inserta en MySQL
+  con una consulta parametrizada (`%s`, evita inyección SQL). Al arrancar ejecuta `init_db()`, que crea la
+  base `nombresdb` y la tabla `nombres(id, nombre)` si no existen. Lee la conexión a la DB desde variables
+  de entorno (`DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`).
+- `app/templates/index.html`: el formulario (campo de texto + botón) y el mensaje de confirmación.
+- `app/requirements.txt`: dependencias (`flask`, `mysql-connector-python`).
+
+**El aprovisionamiento (`userdata.tpl`)**
+
+`user_data` es un **script que la VM ejecuta sola en su primer arranque** (lo corre *cloud-init*); evita
+instalar todo a mano por SSH. El `userdata.tpl` hace, en orden: (1) instala paquetes del sistema
+(`python3-pip`, `mysql-client`, `netcat`), (2) escribe los archivos de la app en la VM (con *heredocs*),
+(3) instala las dependencias de Python, (4) crea un servicio **systemd**, y (5) lo activa y arranca.
+
+Conceptos usados:
+- **Heredoc** (`cat > archivo <<'FIN' ... FIN`): escribe en un archivo todo el texto entre los dos
+  marcadores. El marcador (`PYEOF`, `HTMLEOF`, etc.) es un nombre elegido libremente; solo deben coincidir
+  apertura y cierre. Las comillas (`<<'FIN'`) evitan que bash expanda los `$` del contenido.
+- **systemd**: el administrador de servicios de Linux. El archivo `.service` indica cómo correr la app
+  (`ExecStart`), con qué variables de entorno (`Environment=`, que conectan con el `os.environ[...]` de
+  `app.py`) y que la reinicie si se cae (`Restart=always`). Así arranca al bootear y sobrevive caídas.
+- Detalles que importan: el `#!/bin/bash` debe ser la **primera línea** (si no, cloud-init no lo reconoce)
+  y en un `.service` los comentarios van en su **propia línea** (no al final de un valor).
+
+**La integración con Terraform (`compute.tf`)**
+
+`userdata.tpl` es un **template**: tiene huecos `${...}` que Terraform rellena con `templatefile(...)`:
+- `db_host = oci_mysql_mysql_db_system.db.endpoints[0].ip_address` → IP privada de la DB.
+- `db_user` / `db_password` / `db_name` → credenciales de la DB.
+- `app_py` / `index_html` / `requirements` → el **contenido** de los archivos de `app/`, leído con
+  `file()` para no duplicar el código.
+
+El resultado se codifica con `base64encode(...)` (OCI lo exige). Y como el `user_data` referencia la IP
+de la DB, Terraform crea **primero la base de datos** y **después la VM** (dependencia automática): cuando
+la VM arranca, la DB ya existe y la app puede conectarse.
+
+**Flujo completo**
+
+```text
+terraform apply
+  → crea la DB (espera a que esté ACTIVE)
+  → crea la VM → cloud-init corre userdata.tpl: instala + escribe la app + systemd levanta Flask
+Flask se conecta a la DB por su IP privada (red interna, puerto 3306)
+Usuario → http://<vm_public_ip> → formulario → INSERT en la tabla nombres
+```
+
+---
+
+### 5.8 Despliegue (init / validate / plan / apply)
+
+El despliegue se hace desde la carpeta `lab-vm-db-oci/` (donde viven los `.tf`) con la secuencia estándar:
+
+```bash
+terraform init      # descarga el provider de OCI (una sola vez)
+terraform validate  # revisa la sintaxis (offline)
+terraform plan      # muestra los recursos a crear, sin crear nada
+terraform apply     # crea la infraestructura (se confirma con "yes")
+```
+
+El `apply` crea los 11 recursos (red + VM + DB) y tarda ~10-20 min, principalmente por el MySQL DB System.
+
+**Problemas reales encontrados y cómo se resolvieron** (parte del aprendizaje):
+
+1. **"No configuration files":** se corrió `terraform` desde la carpeta equivocada. Solución: ejecutarlo
+   siempre desde `lab-vm-db-oci/` (donde están los `.tf`); `git`, en cambio, va desde la raíz del repo.
+2. **`401-NotAuthenticated`** en los data sources: un OCID tenía un error de transcripción (una `I`
+   mayúscula, cuando los OCID son todo minúsculas). Solución: re-copiar `tenancy_ocid`, `user_ocid` y
+   `fingerprint` con copy-paste desde el "Configuration file" de la consola, no a mano.
+3. **Shape End of Life:** el shape `MySQL.VM.Standard.E3.1.8GB` estaba descontinuado; OCI ahora usa shapes
+   **ECPU**. Solución: cambiar `shape_name` a `MySQL.2`. (El provider estaba 105 versiones atrás, lo que
+   explica que referenciara shapes viejos.)
+4. **El `user_data` fallaba por el lock de apt:** al bootear, Ubuntu corre procesos de apt automáticos
+   que toman el lock; nuestro `apt-get` chocaba con eso y, por el `set -e`, abortaba todo el script (no se
+   instalaba la app). Solución: un bucle `retry` que reintenta `apt-get` hasta que el lock se libere.
+5. **La web daba "connection refused" aunque la app corría:** OCI tiene **dos** capas de firewall y solo
+   habíamos abierto una (ver detalle abajo).
+
+> 📸 Captura pendiente: salida del `plan` (`11 to add`) y del `Apply complete!`.
+
+**Las dos capas de firewall en OCI (por qué la web daba "connection refused")**
+
+Para que un puerto sea accesible desde internet en OCI hay que abrirlo en **dos** lugares:
+
+1. **Security list** (firewall a nivel de **red**/VCN): controla el tráfico que entra a la subred. Acá ya
+   teníamos el 80 abierto (en `public_sl`).
+2. **Firewall del sistema operativo** (`iptables`, **dentro** de la VM): las imágenes de OCI (Ubuntu /
+   Oracle Linux) vienen con reglas que **bloquean todos los puertos entrantes menos el 22 (SSH)** por defecto.
+
+La app Flask corría y escuchaba en el puerto 80, y la security list dejaba pasar el 80 — pero el
+`iptables` de la VM lo **seguía rechazando**, por eso el navegador daba *"connection refused"*: el paquete
+pasaba la primera capa (red) y moría en la segunda (SO).
+
+**Solución** (agregada al `userdata.tpl`):
+```bash
+iptables -I INPUT -p tcp --dport 80 -j ACCEPT
+netfilter-persistent save
+```
+
+**Lección:** en OCI, abrir un puerto requiere las **dos** capas — la security list (red) **y** el firewall
+del SO (iptables). Abrir solo una no alcanza.
+
+### 5.9 Validación funcional y evidencias
+
+Desplegado todo, se obtienen las IPs con `terraform output` y se valida:
+
+- **Web funcionando:** abrir `http://<vm_public_ip>` → se ve el formulario (título, campo, botón).
+- **Inserción:** ingresar un nombre y enviar → aparece el mensaje de confirmación.
+- **Conectividad privada VM↔DB:** por SSH a la VM (`ssh -i ~/.ssh/johel ubuntu@<vm_public_ip>`):
+  - `nc -zv <db_private_ip> 3306` → conexión exitosa
+  - `mysql -h <db_private_ip> -u admin -p` → `USE nombresdb; SELECT * FROM nombres;` → se ve el nombre
+- **DB no pública:** confirmar que el MySQL DB System no tiene IP pública (solo responde en la red interna).
+
+**Evidencias a entregar (capturas):**
+- [ ] Arquitectura desplegada en la consola de OCI
+- [ ] VM con IP pública
+- [ ] Base de datos en subred privada (sin IP pública)
+- [ ] Página web en funcionamiento
+- [ ] Formulario antes del envío
+- [ ] Mensaje de confirmación después del envío
+- [ ] Nombre almacenado en la base de datos (`SELECT * FROM nombres;`)
+- [ ] Conectividad privada VM↔DB (`nc` / `mysql`)
+
+### 5.10 Limpieza de recursos
+
+Al terminar (y **después** de capturar las evidencias), se destruye todo para no consumir créditos:
+
+```bash
+terraform destroy   # se confirma con "yes"
+```
+
+Conviene verificar en la consola de OCI que los recursos —sobre todo el MySQL DB System, que es el que
+más consume— quedaron eliminados.

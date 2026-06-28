@@ -52,7 +52,7 @@ VCN 10.0.0.0/16
 | Puerto BD | 3306, **solo** desde `10.0.1.0/24` | |
 
 > **Nota de costo:** con los $300 de créditos podés usar tranquilamente el shape estándar
-> (`MySQL.VM.Standard.E3.1.8GB`). Igual conviene hacer `terraform destroy` al terminar el proyecto
+> (`MySQL.2`). Igual conviene hacer `terraform destroy` al terminar el proyecto
 > para no gastar créditos de gusto mientras no lo usás.
 
 ---
@@ -301,7 +301,7 @@ resource "oci_core_subnet" "private_subnet" {
 - [x] `data` para Availability Domain
 - [x] `data` para la imagen del SO (Ubuntu 22.04 / Oracle Linux 8)
 - [x] `oci_core_instance` en la subred pública, con IP pública y SSH key (+ `shape_config` por ser Flex)
-- [ ] `user_data` generado con `templatefile()` inyectando el host privado de la BD (pendiente: tras la BD)
+- [x] `user_data` generado con `templatefile()` inyectando el host privado de la BD
 
 ```hcl
 data "oci_identity_availability_domains" "ads" {
@@ -352,7 +352,7 @@ resource "oci_core_instance" "web_vm" {
 ```
 
 ### `userdata.tpl`  (instala app y arranca Flask)
-- [ ] Instala Python, dependencias, copia la app y la levanta; inicializa la BD
+- [x] Instala Python, dependencias, copia la app y la levanta; inicializa la BD
 
 ```bash
 #!/bin/bash
@@ -462,9 +462,9 @@ systemctl enable --now flaskapp.service
 
 ## Fase 5 — Base de datos: MySQL DB System privado (`database.tf`)
 
-- [ ] `oci_mysql_mysql_db_system` en la **subred privada**, sin IP pública
-- [ ] admin user/password desde variables
-- [ ] Shape estándar sin problema (cubierto por los $300 de créditos)
+- [x] `oci_mysql_mysql_db_system` en la **subred privada**, sin IP pública
+- [x] admin user/password desde variables
+- [x] Shape estándar sin problema (cubierto por los $300 de créditos)
 
 ```hcl
 resource "oci_mysql_mysql_db_system" "db" {
@@ -473,7 +473,7 @@ resource "oci_mysql_mysql_db_system" "db" {
   subnet_id           = oci_core_subnet.private_subnet.id   # subred PRIVADA
   display_name        = "mysql-db"
 
-  shape_name          = "MySQL.VM.Standard.E3.1.8GB"  # cubierto por los créditos de estudiante
+  shape_name          = "MySQL.2"  # cubierto por los créditos de estudiante
   admin_username      = var.db_admin_username
   admin_password      = var.db_admin_password
   data_storage_size_in_gb = 50
@@ -492,9 +492,9 @@ resource "oci_mysql_mysql_db_system" "db" {
 > El contenido de la app ya está embebido en el `userdata.tpl` (Fase 4). Mantené también una copia
 > versionable en `app/` para la entrega.
 
-- [ ] `app/app.py` — Flask con ruta `/` (GET formulario, POST INSERT en `nombres`)
-- [ ] `app/requirements.txt` — `flask`, `mysql-connector-python`
-- [ ] `app/templates/index.html` — título, campo de texto, botón, mensaje de confirmación
+- [x] `app/app.py` — Flask con ruta `/` (GET formulario, POST INSERT en `nombres`)
+- [x] `app/requirements.txt` — `flask`, `mysql-connector-python`
+- [x] `app/templates/index.html` — título, campo de texto, botón, mensaje de confirmación
 
 (Mismo código que el embebido en el `userdata.tpl` de la Fase 4.)
 
@@ -502,8 +502,8 @@ resource "oci_mysql_mysql_db_system" "db" {
 
 ## Fase 7 — Outputs (`outputs.tf`)
 
-- [ ] IP pública de la VM
-- [ ] IP privada (endpoint) de la base de datos
+- [x] IP pública de la VM
+- [x] IP privada (endpoint) de la base de datos
 
 ```hcl
 output "vm_public_ip" {

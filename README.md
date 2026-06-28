@@ -26,47 +26,47 @@ Proyecto/
 
 ## Cómo se prepara cada integrante
 
-Cada integrante que vaya a ejecutar Terraform arma su propio `terraform.tfvars`. Hay una **plantilla**
-lista en `lab-vm-db-oci/terraform.tfvars.example` (esa sí está en git):
+Cada integrante tiene su **propia cuenta de OCI** ($300 c/u), así que **cada uno despliega su propia
+copia** del proyecto. Lo único compartido es el **código** (git); el `terraform.tfvars` es **personal**,
+con los valores de tu propia cuenta.
 
-1. Copiar la plantilla: `cp terraform.tfvars.example terraform.tfvars`
-2. Crear una **API key propia** en la consola de OCI (perfil → API keys → Add API key → Generate) y poner
-   **tus** valores: `user_ocid`, `fingerprint`, `private_key_path`.
-3. Completar los valores **compartidos** (iguales para todo el equipo): `tenancy_ocid`, `compartment_ocid`,
-   `region`.
-4. La `db_admin_password` se comparte por un **canal seguro** (gestor de contraseñas / vault), nunca por git.
-5. Agregar tu **llave pública SSH** a `lab-vm-db-oci/ssh_keys.tf` (una línea en la lista), por PR. Las
-   públicas no son secretas, así que ese archivo **sí** se sube a git.
+1. Clonar el repo (el código compartido).
+2. Crear una **API key propia** en **tu** cuenta de OCI (perfil → API keys → Add API key → Generate).
+3. Copiar la plantilla y rellenarla con los valores de **tu** cuenta:
+   `cp terraform.tfvars.example terraform.tfvars` → `user_ocid`, `fingerprint`, `private_key_path`,
+   `tenancy_ocid`, `compartment_ocid`, `region`, `db_admin_password` (todos tuyos).
+4. Agregar tu **llave pública SSH** a `lab-vm-db-oci/ssh_keys.tf` por PR (las públicas no son secretas).
+5. Desplegar tu propia copia.
 
-| Qué | Dónde va | Detalle |
+| Qué | Dónde | Detalle |
 |---|---|---|
-| **Personales** (`user_ocid`, `fingerprint`, `private_key_path`) | tu `terraform.tfvars` (local) | Cada quien crea su API key |
-| **Compartidas no-secretas** (`tenancy_ocid`, `compartment_ocid`, `region`) | tu `terraform.tfvars` | Identificadores; por el canal del equipo |
-| **Compartida secreta** (`db_admin_password`) | tu `terraform.tfvars` | Por gestor de contraseñas / vault |
-| **Llaves públicas SSH** | `ssh_keys.tf` (en git) | Cada uno agrega la suya por PR |
+| **Código** (`.tf`, `ssh_keys.tf`) | git (compartido) | Todos usan el mismo |
+| **Todo el `terraform.tfvars`** | local, personal | Valores de **tu propia cuenta** OCI (tenancy, region, creds, db_password) |
+| **Tu llave pública SSH** | `ssh_keys.tf` (en git) | Las públicas no son secretas |
 
-> El `terraform.tfvars` real y la llave `.pem` **nunca** se suben al repo (ver `.gitignore`); la plantilla
-> `terraform.tfvars.example` y `ssh_keys.tf` (solo públicas) **sí** se suben.
+> El `terraform.tfvars` real y la llave `.pem` **nunca** se suben (ver `.gitignore`). Como cada uno tiene
+> su cuenta, los deployments son **independientes**: no se pisan entre sí ni hace falta un estado remoto
+> compartido.
 
-## ⚠️ El `apply` y el `destroy` los hace SOLO Johel
+## El despliegue "oficial" lo hace Johel
 
-**Regla del equipo:** únicamente **Johel** ejecuta `terraform apply` y `terraform destroy`. El resto del
-equipo colabora escribiendo y revisando el código `.tf`, pero **no** despliega.
+**Regla del equipo:** como la entrega es **una sola y compartida** (los 3 entregan lo mismo), el
+despliegue **oficial** —el que genera las capturas y evidencias del reporte— lo hace **Johel**. El resto
+colabora escribiendo y revisando el código `.tf`.
 
-**¿Por qué?**
+Como cada quien tiene su **propia cuenta** de OCI, los deployments son **independientes** (no se pisan).
+Por eso cualquiera **puede** desplegar su propia copia para practicar o verificar; pero la evidencia que
+se entrega sale de **un solo despliegue**, para que sea consistente.
 
-- **El estado (`terraform.tfstate`):** al hacer `apply`, Terraform genera un archivo de estado que
-  "recuerda" qué recursos existen en la nube. Ese estado vive en la máquina de quien corrió el `apply`.
-  Si varias personas hacen `apply` por separado, cada una tendría un estado distinto y se crearían
-  **recursos duplicados** o se **pisarían** entre sí, dejando la infraestructura inconsistente.
-- **Una sola fuente de verdad:** con un único responsable del despliegue, el estado siempre refleja lo
-  que realmente está creado en OCI.
-- **Control de créditos:** evita levantar recursos duplicados que consuman los $300 de créditos sin
-  querer (el MySQL DB System tiene costo por hora).
-- **Limpieza segura:** al final, Johel corre un único `terraform destroy` y se asegura de que no quede
-  nada encendido gastando créditos.
+**¿Por qué un solo despliegue oficial?**
 
-En resumen: **un solo "deployer" = un solo estado = cero conflictos**.
+- **Entrega consistente:** una sola corrida = un set de capturas/IPs/evidencias coherente en el reporte
+  (evita mezclar 3 demos distintos).
+- **Control de créditos:** cada uno cuida sus propios $300; si alguien despliega su copia de prueba, es su
+  responsabilidad **destruirla** al terminar (el MySQL DB System tiene costo por hora).
+- **Sin conflictos:** al ser cuentas separadas, nadie pisa el estado de otro (cada uno tiene el suyo).
+
+En resumen: **mismo código para todos; un despliegue oficial para la evidencia; cada uno libre de probar el suyo.**
 
 ## Flujo de trabajo sugerido
 
